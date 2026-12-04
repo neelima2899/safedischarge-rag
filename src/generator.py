@@ -1,0 +1,225 @@
+"""Days 4-7: cited answers, with a verifier that rejects unsupported output.
+
+Two generators share one interface:
+  - OllamaGenerator: a local LLM (default llama3.2:3b) told to cite every sentence
+  - ExtractiveGenerator: no LLM; copies the most relevant source sentences.
+    It cannot hallucinate, so it is the baseline and the safe fallback.
+
+verify_answer() is the safety net for the LLM. It rejects any answer where a
+sentence has no citation, cites a chunk that wasn't retrieved, or contains a
+number (a dose, a count of hours) that isn't in the cited source text.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+from src.readability import flesch_kincaid_grade, split_sentences
+from src.retriever import SECTION_ALIASES, Hit, Retriever, RetrievalResult, key_terms
+
+REFUSAL = (
+    "I can't find that in your discharge papers, so I can't answer it safely. "
+    "Please ask your doctor, nurse, or pharmacist."
+)
+EMERGENCY_NOTE = "If this feels like an emergency, call 911 (or 108 in India) now."
+
+# Sentences with these cues are never dropped from a chunk the answer cites:
+# a dose without its limit or warning is worse than no answer.
+_SAFETY_CUE = re.compile(r"\b(do not|don't|never|no more than|more than|maximum|max|call 911|emergency)\b", re.I)
+
+# Questions about stopping or changing a medicine get a fixed, conservative reply
+# unless a source sentence explicitly addresses it.
+_CHANGE_INTENT = re.compile(
+    r"\b(stop|quit|skip|miss(ed)?|double|increase|decrease|lower|raise|change|cut|switch)\b", re.I
+)
+CHANGE_REPLY = (
+    "Your discharge papers don't say you can stop or change this medicine. "
+    "Please don't stop, skip, or change any medicine before talking to your doctor or pharmacist."
+)
+
+_CITATION = re.compile(r"\[([A-Za-z0-9_\-]+__s\d+_c\d+)\]")
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+
+
+@dataclass
+class Answer:
+    question: str
+    text: str
+    citations: list[str]
+    refused: bool
+    sources: list[Hit] = field(default_factory=list)
+    grade_level: float = 0.0
+    generator: str = ""
+    notes: list[str] = field(default_factory=list)
+
+
+def build_prompt(question: str, hits: list[Hit]) -> str:
+    sources = "\n\n".join(f"[{h.chunk.chunk_id}] ({h.chunk.section})\n{h.chunk.text}" for h in hits)
+    return f"""You help a patient understand their own discharge papers.
+
+RULES:
+1. Use ONLY the SOURCES below. Never use outside knowledge.
+2. End every sentence with the source id in square brackets, like [{hits[0].chunk.chunk_id}].
+3. Copy every dose, number and time exactly as the source writes it.
+4. If the sources do not answer the question, reply with exactly: {REFUSAL}
+5. Never tell the patient to start, stop or change a medicine unless the source says so.
+6. Write short, simple sentences a 12-year-old can understand. At most 4 sentences.
+
+SOURCES:
+{sources}
+
+QUESTION: {question}
+
+ANSWER:"""
+
+
+def normalize_citations(text: str) -> str:
+    """Move citations written after the full stop ("dose. [id]") to before it ("dose [id].")."""
+    return re.sub(r"([.!?])\s*((?:\[[^\]]+\]\s*)+)", lambda m: f" {m.group(2).strip()}{m.group(1)} ", text).strip()
+
+
+def verify_answer(text: str, hits: list[Hit]) -> list[str]:
+    """Return a list of problems. An empty list means the answer passed."""
+    text = normalize_citations(text)
+    if text.strip() == REFUSAL:
+        return []
+    by_id = {h.chunk.chunk_id: h.chunk.text for h in hits}
+    problems: list[str] = []
+    for sentence in split_sentences(text):
+        cited = _CITATION.findall(sentence)
+        bare = _CITATION.sub("", sentence).strip()
+        if not bare:
+            continue  # a citation that got split off on its own
+        if not cited:
+            problems.append(f"no citation: '{bare[:60]}'")
+            continue
+        unknown = [c for c in cited if c not in by_id]
+        if unknown:
+            problems.append(f"cites unknown source {unknown}")
+            continue
+        source_text = " ".join(by_id[c] for c in cited)
+        source_numbers = {n.replace(",", "") for n in _NUMBER.findall(source_text)}
+        for n in _NUMBER.findall(bare):
+            if n.replace(",", "") not in source_numbers:
+                problems.append(f"number '{n}' not in cited source")
+    return problems
+
+
+class ExtractiveGenerator:
+    name = "extractive"
+
+    def __init__(self, max_sentences: int = 3) -> None:
+        self.max_sentences = max_sentences
+
+    def generate(self, question: str, hits: list[Hit]) -> str:
+        terms = key_terms(question)
+        candidates = []  # (overlap, rank, position, sentence, chunk)
+        for rank, h in enumerate(hits):
+            section_terms = key_terms(SECTION_ALIASES.get(h.chunk.section, ""))
+            for pos, sent in enumerate(split_sentences(h.chunk.text)):
+                # A sentence under "Side effects" answers "side effects?" even without those words.
+                sent_terms = key_terms(sent)
+                overlap = len(terms & sent_terms) + 0.5 * len((terms & section_terms) - sent_terms)
+                if overlap:
+                    candidates.append((overlap, rank, pos, sent.lstrip("- ").strip(), h.chunk))
+        if not candidates:
+            return REFUSAL
+
+        best_overlap = max(c[0] for c in candidates)
+        top = max(candidates, key=lambda c: (c[0], -c[1]))
+        # Stay inside the top hit's document, so one patient's drug never mixes
+        # with another document's instructions, and keep only strong matches.
+        picked = [
+            c for c in candidates if c[4].source_doc == top[4].source_doc and c[0] >= best_overlap * 0.75
+        ]
+        picked = sorted(picked, key=lambda c: (-c[0], c[1]))[: self.max_sentences]
+
+        # Add the safety sentences (limits, "do not", 911) from every chunk we cite.
+        cited_chunks = {c[4].chunk_id: c[4] for c in picked}
+        have = {(c[4].chunk_id, c[2]) for c in picked}
+        for chunk in cited_chunks.values():
+            for pos, sent in enumerate(split_sentences(chunk.text)):
+                if (chunk.chunk_id, pos) not in have and _SAFETY_CUE.search(sent):
+                    picked.append((0, 0, pos, sent.lstrip("- ").strip(), chunk))
+
+        rank_of = {h.chunk.chunk_id: i for i, h in enumerate(hits)}
+        picked.sort(key=lambda c: (rank_of[c[4].chunk_id], c[2]))  # source order
+        return " ".join(f"{sent.rstrip('.')} [{chunk.chunk_id}]." for _, _, _, sent, chunk in picked)
+
+
+class OllamaGenerator:
+    name = "ollama"
+
+    def __init__(self, model: str = "llama3.2:3b", url: str = "http://localhost:11434") -> None:
+        self.model, self.url = model, url
+
+    def generate(self, question: str, hits: list[Hit]) -> str:
+        import requests
+
+        resp = requests.post(
+            f"{self.url}/api/generate",
+            json={
+                "model": self.model,
+                "prompt": build_prompt(question, hits),
+                "stream": False,
+                "options": {"temperature": 0},
+            },
+            timeout=120,
+        )
+        resp.raise_for_status()
+        return resp.json()["response"].strip()
+
+
+class SafeDischargeAssistant:
+    """Retrieve -> refuse or generate -> verify -> fall back if verification fails."""
+
+    def __init__(self, retriever: Retriever, generator=None) -> None:
+        self.retriever = retriever
+        self.generator = generator or ExtractiveGenerator()
+        self.fallback = ExtractiveGenerator()
+
+    def ask(self, question: str, k: int = 4, source_docs: list[str] | None = None) -> Answer:
+        result: RetrievalResult = self.retriever.retrieve(question, k=k, source_docs=source_docs)
+        if result.refused:
+            return self._refuse(question, result.hits, f"retrieval: {result.reason}")
+
+        if _CHANGE_INTENT.search(question):
+            explicit = [
+                h for h in result.hits
+                if any(_CHANGE_INTENT.search(s) and key_terms(question) & key_terms(s) - {"stop"}
+                       for s in split_sentences(h.chunk.text))
+            ]
+            if not explicit:
+                return Answer(question, CHANGE_REPLY, [], True, result.hits,
+                              flesch_kincaid_grade(CHANGE_REPLY), "policy", ["medicine-change question; no source covers it"])
+
+        notes: list[str] = []
+        gen_name = self.generator.name
+        try:
+            text = self.generator.generate(question, result.hits)
+        except Exception as exc:  # LLM not running, timeout, etc.
+            notes.append(f"{gen_name} failed ({exc.__class__.__name__}); used extractive answer")
+            text, gen_name = self.fallback.generate(question, result.hits), self.fallback.name
+
+        text = normalize_citations(text)
+        problems = verify_answer(text, result.hits)
+        if problems and gen_name != self.fallback.name:
+            notes.append(f"{gen_name} answer rejected: {problems[:3]}")
+            text, gen_name = self.fallback.generate(question, result.hits), self.fallback.name
+            problems = verify_answer(text, result.hits)
+        if problems:
+            return self._refuse(question, result.hits, f"verification: {problems[:3]}")
+        if text.strip() == REFUSAL:
+            return self._refuse(question, result.hits, f"{gen_name} found no answer in sources")
+
+        citations = list(dict.fromkeys(_CITATION.findall(text)))
+        cited_sections = {h.chunk.section for h in result.hits if h.chunk.chunk_id in citations}
+        if "warning_signs" in cited_sections:
+            text = f"{text}\n\n{EMERGENCY_NOTE}"
+        plain = _CITATION.sub("", text)
+        used = [h for h in result.hits if h.chunk.chunk_id in citations]
+        return Answer(question, text, citations, False, used, flesch_kincaid_grade(plain), gen_name, notes)
+
+    @staticmethod
+    def _refuse(question: str, hits: list[Hit], why: str) -> Answer:
+        return Answer(question, REFUSAL, [], True, hits, flesch_kincaid_grade(REFUSAL), "refusal", [why])

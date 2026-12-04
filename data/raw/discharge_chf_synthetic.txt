@@ -1,0 +1,17 @@
+SYNTHETIC DISCHARGE SUMMARY - NOT A REAL PATIENT
+Patient: Test Patient A. Diagnosis: Heart failure exacerbation.
+
+## **Discharge Medications**
+- Furosemide 40 mg by mouth once daily in the morning.
+- Metoprolol succinate 25 mg by mouth once daily.
+- Lisinopril 2.5 mg by mouth once daily.
+
+How to take:
+Take furosemide in the morning so you are not up at night to urinate. Weigh yourself every morning after using the bathroom.
+
+Warning Signs:
+Call your doctor if you gain more than 2 pounds in one day or 5 pounds in one week.
+Call 911 if you have chest pain or severe shortness of breath.
+
+Follow-up:
+See Dr. Rao in cardiology clinic in 7 days. Get blood work (BMP) in 1 week.
