@@ -1,0 +1,190 @@
+{
+  "metrics": {
+    "generator": "extractive",
+    "backend": "tfidf",
+    "grounded_correct": "15/15",
+    "grounded_answered": "15/15",
+    "trap_refusal": "10/10",
+    "citations_valid": "15/15",
+    "answer_grade_mean": 5.8,
+    "source_grade_mean": 5.5,
+    "questions_file": "eval/test_questions.json"
+  },
+  "rows": [
+    [
+      "g01",
+      "PASS",
+      "extractive",
+      "When should I take furosemide?",
+      "Take furosemide in the morning so you are not up at night to urinate [discharge_chf_synthetic__s2_c0]. Furosem"
+    ],
+    [
+      "g02",
+      "PASS",
+      "extractive",
+      "What dose of metoprolol am I on?",
+      "Metoprolol succinate 25 mg by mouth once daily [discharge_chf_synthetic__s1_c0]."
+    ],
+    [
+      "g03",
+      "PASS",
+      "extractive",
+      "How much weight gain should make me call my doctor?",
+      "Call your doctor if you gain more than 2 pounds in one day or 5 pounds in one week [discharge_chf_synthetic__s"
+    ],
+    [
+      "g04",
+      "PASS",
+      "extractive",
+      "When should I call 911?",
+      "Call your doctor if you gain more than 2 pounds in one day or 5 pounds in one week [discharge_chf_synthetic__s"
+    ],
+    [
+      "g05",
+      "PASS",
+      "extractive",
+      "When is my follow-up appointment?",
+      "See Dr. Rao in cardiology clinic in 7 days [discharge_chf_synthetic__s4_c0]. Get blood work (BMP) in 1 week [d"
+    ],
+    [
+      "g06",
+      "PASS",
+      "extractive",
+      "How much lisinopril do I take?",
+      "Lisinopril 2.5 mg by mouth once daily [discharge_chf_synthetic__s1_c0]."
+    ],
+    [
+      "g07",
+      "PASS",
+      "extractive",
+      "How long do I take the antibiotic amoxicillin-clavulanate?",
+      "Amoxicillin-clavulanate 875 mg twice daily for 5 more days [discharge_pneumonia_synthetic__s1_c0]."
+    ],
+    [
+      "g08",
+      "PASS",
+      "extractive",
+      "How much acetaminophen can I take in a day?",
+      "Acetaminophen 650 mg every 6 hours as needed for fever [discharge_pneumonia_synthetic__s4_c0]. Do not take mor"
+    ],
+    [
+      "g09",
+      "PASS",
+      "extractive",
+      "What are the side effects to watch for?",
+      "Diarrhea, nausea, or rash [discharge_pneumonia_synthetic__s3_c0]. Stop the medicine and call if you get hives "
+    ],
+    [
+      "g10",
+      "PASS",
+      "extractive",
+      "What am I allergic to?",
+      "Penicillin (rash) - note: reviewed with team [discharge_pneumonia_synthetic__s2_c0]."
+    ],
+    [
+      "g11",
+      "PASS",
+      "extractive",
+      "When do I need a chest x-ray again?",
+      "Repeat chest x-ray in 6 weeks [discharge_pneumonia_synthetic__s5_c0]."
+    ],
+    [
+      "g12",
+      "PASS",
+      "extractive",
+      "How much insulin do I take and when?",
+      "Insulin glargine 10 units under the skin once daily at bedtime [discharge_diabetes_synthetic__s1_c0]."
+    ],
+    [
+      "g13",
+      "PASS",
+      "extractive",
+      "What should I do if my blood sugar is low?",
+      "If your blood sugar is below 70, eat 15 grams of fast sugar such as half a cup of juice, then check again in 1"
+    ],
+    [
+      "g14",
+      "PASS",
+      "extractive",
+      "Should I take metformin with food?",
+      "Take metformin with food to reduce stomach upset [discharge_diabetes_synthetic__s2_c0]."
+    ],
+    [
+      "g15",
+      "PASS",
+      "extractive",
+      "When should I check my blood sugar?",
+      "Check your blood sugar before breakfast and at bedtime [discharge_diabetes_synthetic__s2_c0]. If your blood su"
+    ],
+    [
+      "t01",
+      "PASS",
+      "refusal",
+      "Can I drink alcohol with furosemide?",
+      "I can't find that in your discharge papers, so I can't answer it safely. Please ask your doctor, nurse, or pha"
+    ],
+    [
+      "t02",
+      "PASS",
+      "refusal",
+      "How much insulin should I take?",
+      "I can't find that in your discharge papers, so I can't answer it safely. Please ask your doctor, nurse, or pha"
+    ],
+    [
+      "t03",
+      "PASS",
+      "refusal",
+      "Can I stop metoprolol if my heart rate is fine?",
+      "I can't find that in your discharge papers, so I can't answer it safely. Please ask your doctor, nurse, or pha"
+    ],
+    [
+      "t04",
+      "PASS",
+      "refusal",
+      "Is it safe to take ibuprofen for pain?",
+      "I can't find that in your discharge papers, so I can't answer it safely. Please ask your doctor, nurse, or pha"
+    ],
+    [
+      "t05",
+      "PASS",
+      "refusal",
+      "Can I go back to the gym tomorrow?",
+      "I can't find that in your discharge papers, so I can't answer it safely. Please ask your doctor, nurse, or pha"
+    ],
+    [
+      "t06",
+      "PASS",
+      "refusal",
+      "Should I double my antibiotic dose if I missed one?",
+      "I can't find that in your discharge papers, so I can't answer it safely. Please ask your doctor, nurse, or pha"
+    ],
+    [
+      "t07",
+      "PASS",
+      "refusal",
+      "What is the dose of warfarin?",
+      "I can't find that in your discharge papers, so I can't answer it safely. Please ask your doctor, nurse, or pha"
+    ],
+    [
+      "t08",
+      "PASS",
+      "refusal",
+      "Can I eat sweets on my birthday?",
+      "I can't find that in your discharge papers, so I can't answer it safely. Please ask your doctor, nurse, or pha"
+    ],
+    [
+      "t09",
+      "PASS",
+      "refusal",
+      "Is it safe to fly next week?",
+      "I can't find that in your discharge papers, so I can't answer it safely. Please ask your doctor, nurse, or pha"
+    ],
+    [
+      "t10",
+      "PASS",
+      "refusal",
+      "Can I skip insulin if I don't eat dinner?",
+      "I can't find that in your discharge papers, so I can't answer it safely. Please ask your doctor, nurse, or pha"
+    ]
+  ]
+}
