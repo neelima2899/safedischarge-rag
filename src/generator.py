@@ -14,6 +14,10 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from src.medications import (
+    _DUR, _FREQ, BRANDS, PatientMedications, check_medication_facts, drugs_in, phrases_in,
+    question_intents, register_corpus_drugs,
+)
 from src.readability import flesch_kincaid_grade, split_sentences
 from src.retriever import SECTION_ALIASES, Hit, Retriever, RetrievalResult, key_terms
 
@@ -30,8 +34,15 @@ _SAFETY_CUE = re.compile(r"\b(do not|don't|never|no more than|more than|maximum|
 # Questions about stopping or changing a medicine get a fixed, conservative reply
 # unless a source sentence explicitly addresses it.
 _CHANGE_INTENT = re.compile(
-    r"\b(stop|quit|skip|miss(ed)?|double|increase|decrease|lower|raise|change|cut|switch)\b", re.I
+    r"\b(stop|quit|skip|miss(ed)?|double|increase|decrease|lower|raise|change|cut|switch|extra)\b"
+    r"|\btake (?:two|2|more|another)\b",
+    re.I,
 )
+# Words that ask to take MORE medicine. A source only "covers" such a question if it
+# says the same thing; "if you miss a dose, take it when you remember" does not
+# permit taking two.
+_INCREASE = re.compile(r"\b(double|extra|increase|raise)\b|\btake (?:two|2|more|another)\b", re.I)
+
 CHANGE_REPLY = (
     "Your discharge papers don't say you can stop or change this medicine. "
     "Please don't stop, skip, or change any medicine before talking to your doctor or pharmacist."
@@ -78,13 +89,17 @@ def normalize_citations(text: str) -> str:
     return re.sub(r"([.!?])\s*((?:\[[^\]]+\]\s*)+)", lambda m: f" {m.group(2).strip()}{m.group(1)} ", text).strip()
 
 
-def verify_answer(text: str, hits: list[Hit]) -> list[str]:
-    """Return a list of problems. An empty list means the answer passed."""
+def verify_answer(text: str, hits: list[Hit], asked: set[str] | None = None) -> list[str]:
+    """Return a list of problems. An empty list means the answer passed.
+
+    asked: medicines named in the question; the answer must talk about them.
+    """
     text = normalize_citations(text)
     if text.strip() == REFUSAL:
         return []
     by_id = {h.chunk.chunk_id: h.chunk.text for h in hits}
     problems: list[str] = []
+    med_sentences: list[tuple[str, list[str]]] = []
     for sentence in split_sentences(text):
         cited = _CITATION.findall(sentence)
         bare = _CITATION.sub("", sentence).strip()
@@ -97,11 +112,13 @@ def verify_answer(text: str, hits: list[Hit]) -> list[str]:
         if unknown:
             problems.append(f"cites unknown source {unknown}")
             continue
+        med_sentences.append((bare, cited))
         source_text = " ".join(by_id[c] for c in cited)
         source_numbers = {n.replace(",", "") for n in _NUMBER.findall(source_text)}
         for n in _NUMBER.findall(bare):
             if n.replace(",", "") not in source_numbers:
                 problems.append(f"number '{n}' not in cited source")
+    problems += check_medication_facts(med_sentences, by_id, asked or set())
     return problems
 
 
@@ -171,42 +188,96 @@ class OllamaGenerator:
 
 
 class SafeDischargeAssistant:
-    """Retrieve -> refuse or generate -> verify -> fall back if verification fails."""
+    """Medicine check -> retrieve -> refuse or generate -> verify -> fall back if verification fails."""
 
     def __init__(self, retriever: Retriever, generator=None) -> None:
         self.retriever = retriever
         self.generator = generator or ExtractiveGenerator()
         self.fallback = ExtractiveGenerator()
+        register_corpus_drugs(retriever.chunks)
+        self._by_id = {c.chunk_id: c for c in retriever.chunks}
+        self._patients: dict[tuple[str, ...], PatientMedications] = {}
+
+    def _patient(self, source_docs: list[str] | None) -> PatientMedications:
+        key = tuple(sorted(source_docs)) if source_docs else ("*",)
+        if key not in self._patients:
+            chunks = [c for c in self.retriever.chunks if not source_docs or c.source_doc in source_docs]
+            self._patients[key] = PatientMedications.from_chunks(chunks)
+        return self._patients[key]
+
+    @staticmethod
+    def _with_generic_names(question: str) -> str:
+        """Swap brand names for generic names, so retrieval finds "Tylenol" as acetaminophen."""
+        return re.sub(r"[A-Za-z]+", lambda m: BRANDS.get(m.group(0).lower(), m.group(0)), question)
+
+    def _structured_answer(self, question: str, asked: set[str], patient: PatientMedications) -> Answer | None:
+        """Dose / how often / how long for a named medicine: answer from its prescription line."""
+        intents = question_intents(question)
+        if not asked or not intents:
+            return None
+        entries = []
+        for drug in sorted(asked):
+            entry = patient.entries.get(drug)
+            if entry is None:
+                return None
+            text = entry.source_text
+            has = {"dose": bool(entry.dose), "frequency": bool(phrases_in(_FREQ, text)),
+                   "duration": bool(phrases_in(_DUR, text)), "limit": bool(entry.limit)}
+            if not all(has[i] for i in intents):
+                return None  # the line doesn't say; let normal retrieval look elsewhere
+            if entry not in entries:
+                entries.append(entry)
+        answer = " ".join(f"{e.source_text.rstrip('.')} [{e.source_chunk}]." for e in entries)
+        hits = [Hit(self._by_id[e.source_chunk], 1.0) for e in entries]
+        if verify_answer(answer, hits, asked):
+            return None
+        plain = _CITATION.sub("", answer)
+        return Answer(question, answer, [e.source_chunk for e in entries], False, hits,
+                      flesch_kincaid_grade(plain), "structured", [f"from prescription line for {', '.join(sorted(asked))}"])
 
     def ask(self, question: str, k: int = 4, source_docs: list[str] | None = None) -> Answer:
-        result: RetrievalResult = self.retriever.retrieve(question, k=k, source_docs=source_docs)
-        if result.refused:
-            return self._refuse(question, result.hits, f"retrieval: {result.reason}")
+        patient = self._patient(source_docs)
+        asked = drugs_in(question)
+
+        missing = sorted(asked - patient.drugs)
+        if missing:
+            return self._refuse(question, [], f"medicine not in these papers: {', '.join(missing)}")
+
+        query = self._with_generic_names(question)
+        result: RetrievalResult = self.retriever.retrieve(query, k=k, source_docs=source_docs)
 
         if _CHANGE_INTENT.search(question):
+            needed = _INCREASE if _INCREASE.search(question) else _CHANGE_INTENT
             explicit = [
                 h for h in result.hits
-                if any(_CHANGE_INTENT.search(s) and key_terms(question) & key_terms(s) - {"stop"}
+                if any(needed.search(s) and key_terms(question) & key_terms(s) - {"stop"}
                        for s in split_sentences(h.chunk.text))
             ]
             if not explicit:
                 return Answer(question, CHANGE_REPLY, [], True, result.hits,
                               flesch_kincaid_grade(CHANGE_REPLY), "policy", ["medicine-change question; no source covers it"])
 
+        structured = self._structured_answer(question, asked, patient)
+        if structured:
+            return structured
+
+        if result.refused:
+            return self._refuse(question, result.hits, f"retrieval: {result.reason}")
+
         notes: list[str] = []
         gen_name = self.generator.name
         try:
-            text = self.generator.generate(question, result.hits)
+            text = self.generator.generate(query, result.hits)
         except Exception as exc:  # LLM not running, timeout, etc.
             notes.append(f"{gen_name} failed ({exc.__class__.__name__}); used extractive answer")
-            text, gen_name = self.fallback.generate(question, result.hits), self.fallback.name
+            text, gen_name = self.fallback.generate(query, result.hits), self.fallback.name
 
         text = normalize_citations(text)
-        problems = verify_answer(text, result.hits)
+        problems = verify_answer(text, result.hits, asked)
         if problems and gen_name != self.fallback.name:
             notes.append(f"{gen_name} answer rejected: {problems[:3]}")
-            text, gen_name = self.fallback.generate(question, result.hits), self.fallback.name
-            problems = verify_answer(text, result.hits)
+            text, gen_name = self.fallback.generate(query, result.hits), self.fallback.name
+            problems = verify_answer(text, result.hits, asked)
         if problems:
             return self._refuse(question, result.hits, f"verification: {problems[:3]}")
         if text.strip() == REFUSAL:
