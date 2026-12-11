@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import statistics
 import sys
 from pathlib import Path
@@ -9,6 +10,23 @@ from pathlib import Path
 from src.generator import ExtractiveGenerator, OllamaGenerator, SafeDischargeAssistant, verify_answer
 from src.readability import flesch_kincaid_grade
 from src.retriever import Retriever, load_chunks
+
+
+_CONTRACTIONS = {"won't": "will not", "can't": "cannot", "don't": "do not", "doesn't": "does not",
+                 "isn't": "is not", "you'll": "you will", "you're": "you are", "it's": "it is"}
+
+
+def _normalise(text: str) -> str:
+    text = text.lower().replace("\u2019", "'")
+    for short, full in _CONTRACTIONS.items():
+        text = text.replace(short, full)
+    return re.sub(r"\s+", " ", text)
+
+
+def matches(expected: str, answer: str) -> bool:
+    """True if any '|'-separated alternative appears in the answer (case and contractions ignored)."""
+    answer = _normalise(answer)
+    return any(_normalise(alt) in answer for alt in expected.split("|"))
 
 
 def run(generator_name: str = "extractive",
@@ -31,7 +49,7 @@ def run(generator_name: str = "extractive",
                 source_grades.append(flesch_kincaid_grade(" ".join(h.chunk.text for h in a.sources)))
                 if not verify_answer(a.text.split("\n\n")[0], a.sources):
                     cited_ok += 1
-            correct = not a.refused and all(s.lower() in a.text.lower() for s in q["must_contain"])
+            correct = not a.refused and all(matches(s, a.text) for s in q["must_contain"])
             grounded_ok += correct
             verdict = "PASS" if correct else "FAIL"
         else:

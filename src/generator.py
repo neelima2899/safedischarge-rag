@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from src.claims import ClaimVerifier
 from src.medications import (
     _DUR, _FREQ, BRANDS, PatientMedications, check_medication_facts, drugs_in, phrases_in,
     question_intents, register_corpus_drugs,
@@ -190,13 +191,21 @@ class OllamaGenerator:
 class SafeDischargeAssistant:
     """Medicine check -> retrieve -> refuse or generate -> verify -> fall back if verification fails."""
 
-    def __init__(self, retriever: Retriever, generator=None) -> None:
+    def __init__(self, retriever: Retriever, generator=None, claim_verifier: ClaimVerifier | None = None) -> None:
         self.retriever = retriever
         self.generator = generator or ExtractiveGenerator()
         self.fallback = ExtractiveGenerator()
+        self._claim_verifier = claim_verifier
         register_corpus_drugs(retriever.chunks)
         self._by_id = {c.chunk_id: c for c in retriever.chunks}
         self._patients: dict[tuple[str, ...], PatientMedications] = {}
+
+    @property
+    def claim_verifier(self) -> ClaimVerifier:
+        """Created on first use, so extractive-only runs never load the NLI model."""
+        if self._claim_verifier is None:
+            self._claim_verifier = ClaimVerifier()
+        return self._claim_verifier
 
     def _patient(self, source_docs: list[str] | None) -> PatientMedications:
         key = tuple(sorted(source_docs)) if source_docs else ("*",)
@@ -274,6 +283,9 @@ class SafeDischargeAssistant:
 
         text = normalize_citations(text)
         problems = verify_answer(text, result.hits, asked)
+        if not problems and gen_name != self.fallback.name:
+            # Copied answers are entailed by construction; generated ones must prove it.
+            problems = self.claim_verifier.check(text, result.hits)
         if problems and gen_name != self.fallback.name:
             notes.append(f"{gen_name} answer rejected: {problems[:3]}")
             text, gen_name = self.fallback.generate(query, result.hits), self.fallback.name
