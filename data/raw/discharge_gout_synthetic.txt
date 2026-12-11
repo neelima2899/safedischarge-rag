@@ -1,0 +1,15 @@
+SYNTHETIC - FICTIONAL PATIENT I
+Diagnosis: Gout flare in the left big toe.
+
+MEDS
+- Colchicine 0.6 mg by mouth twice daily until the flare settles.
+- Allopurinol 100 mg by mouth once daily. Start 2 weeks after the flare ends.
+
+DIET
+Avoid beer and organ meats. Drink 8 glasses of water a day.
+
+SIDE EFFECTS
+Stop colchicine and call your doctor if you have diarrhea.
+
+FOLLOW UP
+Uric acid blood test in 4 weeks.

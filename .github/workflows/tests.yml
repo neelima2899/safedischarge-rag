@@ -11,4 +11,5 @@ jobs:
       - run: pip install pydantic scikit-learn pytest requests
       - run: python -m src.ingest
       - run: python -m pytest -q tests
-      - run: python -m eval.run_eval
+      - run: python -m eval.validate_questions
+      - run: python -m eval.run_eval extractive eval/dev_questions.json

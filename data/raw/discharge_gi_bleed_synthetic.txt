@@ -1,0 +1,16 @@
+SYNTHETIC - FICTIONAL PATIENT O
+Diagnosis: Bleeding stomach ulcer.
+
+Medications:
+- Pantoprazole 40 mg by mouth twice daily before breakfast and dinner for 8 weeks.
+- Iron sulfate 325 mg by mouth once daily.
+Stop taking ibuprofen and naproxen.
+
+Side effects:
+Iron can make your stools dark green or black and cause constipation.
+
+Warning signs:
+Call 911 if you vomit blood or material that looks like coffee grounds, or faint.
+
+Follow-up:
+Repeat blood count in 1 week. GI clinic in 8 weeks for repeat scope.
