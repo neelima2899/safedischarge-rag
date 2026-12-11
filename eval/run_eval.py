@@ -51,8 +51,27 @@ def run(generator_name: str = "extractive",
     }
     return {"metrics": metrics, "rows": rows}
 
-if __name__ == "__main__":
-    gen = sys.argv[1] if len(sys.argv) > 1 else "extractive"
-    path = sys.argv[2] if len(sys.argv) > 2 else "eval/test_questions.json"
-    out = run(gen, path)
+def main() -> None:
+    import argparse
 
+    parser = argparse.ArgumentParser(description="Evaluate SafeDischarge on a question set.")
+    parser.add_argument("generator", nargs="?", default="extractive", choices=["extractive", "ollama"])
+    parser.add_argument("questions", nargs="?", default="eval/test_questions.json")
+    parser.add_argument("--save", help="write metrics and per-question rows to this JSON file")
+    args = parser.parse_args()
+
+    out = run(args.generator, args.questions)
+    for r in out["rows"]:
+        print(f"{r[0]}  {r[1]:4}  {r[2]:10}  {r[3]}\n      -> {r[4]}")
+    print("\n| Metric | Value |\n|---|---|")
+    for k, v in out["metrics"].items():
+        print(f"| {k} | {v} |")
+    if args.save:
+        Path(args.save).parent.mkdir(parents=True, exist_ok=True)
+        out["metrics"]["questions_file"] = args.questions
+        Path(args.save).write_text(json.dumps(out, indent=2), encoding="utf-8")
+        print(f"\nSaved -> {args.save}")
+
+
+if __name__ == "__main__":
+    main()
