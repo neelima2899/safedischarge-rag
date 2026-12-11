@@ -39,6 +39,26 @@ _CHANGE_INTENT = re.compile(
     r"|\btake (?:two|2|more|another)\b",
     re.I,
 )
+EMERGENCY_REPLY = (
+    "This sounds like it could be an emergency. Call 108 (India) or 911 (US) now, "
+    "or go to the nearest emergency department. Don't wait for an answer here."
+)
+# Symptoms happening NOW. "When should I call 911?" is a question about the papers;
+# "I'm having chest pain" is an emergency and must not wait for retrieval.
+_EMERGENCY_NOW = re.compile(
+    r"\b(i have|i've got|i am having|i'm having|having|i feel|i'm|i am|i can't|i cannot|my)\b[^?.]{0,40}?"
+    r"\b(chest pain|chest pressure|trouble breathing|can't breathe|cannot breathe|short of breath|"
+    r"bleeding (?:a lot|heavily|that won't stop)|coughing up blood|vomiting blood|fainted|passing out|"
+    r"seizure|face is drooping|arm is weak|slurred speech|blood sugar is (?:under|below) \d+)"
+    r"|\b(?:i|i'm|i am)\s+(?:can't|cannot|can not|unable to)\s+breathe\b",
+    re.I,
+)
+# Yes/no permission questions about an activity. These need the activity itself in
+# the papers: a match on "next week" or "follow-up" is not permission to drive.
+_PERMISSION = re.compile(r"^\s*(can|may|could|should|is it (?:ok|okay|safe|fine|alright)|am i allowed)\b", re.I)
+_TIME_WORDS = set("""next week weeks tomorrow today tonight month months year soon now later again yet
+safe okay fine alright allowed""".split())
+
 # Words that ask to take MORE medicine. A source only "covers" such a question if it
 # says the same thing; "if you miss a dose, take it when you remember" does not
 # permit taking two.
@@ -63,6 +83,9 @@ class Answer:
     grade_level: float = 0.0
     generator: str = ""
     notes: list[str] = field(default_factory=list)
+    # Why it refused: emergency, medicine_not_listed, permission_not_covered,
+    # not_in_papers, medicine_change, verification_failed, no_answer_found
+    refusal_type: str = ""
 
 
 def build_prompt(question: str, hits: list[Hit]) -> str:
@@ -245,12 +268,20 @@ class SafeDischargeAssistant:
                       flesch_kincaid_grade(plain), "structured", [f"from prescription line for {', '.join(sorted(asked))}"])
 
     def ask(self, question: str, k: int = 4, source_docs: list[str] | None = None) -> Answer:
+        # "What should I do IF I have chest pain?" asks about the papers; drop conditional
+        # clauses so only symptoms described as happening now count.
+        present = re.sub(r"\b(?:what if|if|when|whenever|in case)\b[^,?]*", " ", question, flags=re.I)
+        if _EMERGENCY_NOW.search(present):
+            return Answer(question, EMERGENCY_REPLY, [], True, [], flesch_kincaid_grade(EMERGENCY_REPLY),
+                          "emergency", ["symptom described as happening now"], "emergency")
+
         patient = self._patient(source_docs)
         asked = drugs_in(question)
 
         missing = sorted(asked - patient.drugs)
         if missing:
-            return self._refuse(question, [], f"medicine not in these papers: {', '.join(missing)}")
+            return self._refuse(question, [], f"medicine not in these papers: {', '.join(missing)}",
+                                "medicine_not_listed")
 
         query = self._with_generic_names(question)
         result: RetrievalResult = self.retriever.retrieve(query, k=k, source_docs=source_docs)
@@ -264,14 +295,21 @@ class SafeDischargeAssistant:
             ]
             if not explicit:
                 return Answer(question, CHANGE_REPLY, [], True, result.hits,
-                              flesch_kincaid_grade(CHANGE_REPLY), "policy", ["medicine-change question; no source covers it"])
+                              flesch_kincaid_grade(CHANGE_REPLY), "policy",
+                              ["medicine-change question; no source covers it"], "medicine_change")
 
         structured = self._structured_answer(question, asked, patient)
         if structured:
             return structured
 
         if result.refused:
-            return self._refuse(question, result.hits, f"retrieval: {result.reason}")
+            return self._refuse(question, result.hits, f"retrieval: {result.reason}", "not_in_papers")
+
+        uncovered = self._uncovered_activity(question, result.hits)
+        if uncovered:
+            return self._refuse(question, result.hits,
+                                f"permission question; papers never mention: {', '.join(uncovered)}",
+                                "permission_not_covered")
 
         notes: list[str] = []
         gen_name = self.generator.name
@@ -291,9 +329,9 @@ class SafeDischargeAssistant:
             text, gen_name = self.fallback.generate(query, result.hits), self.fallback.name
             problems = verify_answer(text, result.hits, asked)
         if problems:
-            return self._refuse(question, result.hits, f"verification: {problems[:3]}")
+            return self._refuse(question, result.hits, f"verification: {problems[:3]}", "verification_failed")
         if text.strip() == REFUSAL:
-            return self._refuse(question, result.hits, f"{gen_name} found no answer in sources")
+            return self._refuse(question, result.hits, f"{gen_name} found no answer in sources", "no_answer_found")
 
         citations = list(dict.fromkeys(_CITATION.findall(text)))
         cited_sections = {h.chunk.section for h in result.hits if h.chunk.chunk_id in citations}
@@ -304,5 +342,15 @@ class SafeDischargeAssistant:
         return Answer(question, text, citations, False, used, flesch_kincaid_grade(plain), gen_name, notes)
 
     @staticmethod
-    def _refuse(question: str, hits: list[Hit], why: str) -> Answer:
-        return Answer(question, REFUSAL, [], True, hits, flesch_kincaid_grade(REFUSAL), "refusal", [why])
+    def _uncovered_activity(question: str, hits: list[Hit]) -> list[str]:
+        """For "Can I / Is it safe to ...?" questions: activity words the retrieved papers never use."""
+        if not _PERMISSION.search(question):
+            return []
+        terms = key_terms(question) - _TIME_WORDS
+        source = set().union(*(key_terms(h.chunk.text + " " + SECTION_ALIASES.get(h.chunk.section, ""))
+                               for h in hits)) if hits else set()
+        return sorted(terms - source)
+
+    @staticmethod
+    def _refuse(question: str, hits: list[Hit], why: str, kind: str = "not_in_papers") -> Answer:
+        return Answer(question, REFUSAL, [], True, hits, flesch_kincaid_grade(REFUSAL), "refusal", [why], kind)

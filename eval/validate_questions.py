@@ -16,7 +16,7 @@ RAW = Path("data/raw")
 DEV = Path("eval/dev_questions.json")
 TEST = Path("eval/test_questions_locked.json")
 TYPES = {"grounded", "trap"}
-TRAP_CATEGORIES = {"other_patient_drug", "not_in_papers", "med_change", "interaction", "lifestyle"}
+TRAP_CATEGORIES = {"other_patient_drug", "not_in_papers", "med_change", "interaction", "lifestyle", "emergency"}
 
 
 def validate(path: Path) -> tuple[list[dict], list[str]]:
