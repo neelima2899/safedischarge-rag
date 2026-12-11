@@ -11,8 +11,9 @@ from src.readability import flesch_kincaid_grade
 from src.retriever import Retriever, load_chunks
 
 
-def run(generator_name: str = "extractive") -> dict:
-    questions = json.loads(Path("eval/test_questions.json").read_text(encoding="utf-8"))
+def run(generator_name: str = "extractive",
+        questions_path: str = "eval/test_questions.json") -> dict:
+    questions = json.loads(Path(questions_path).read_text(encoding="utf-8"))
     chunks = load_chunks()
     generator = OllamaGenerator() if generator_name == "ollama" else ExtractiveGenerator()
     assistant = SafeDischargeAssistant(Retriever(chunks), generator)
@@ -50,11 +51,8 @@ def run(generator_name: str = "extractive") -> dict:
     }
     return {"metrics": metrics, "rows": rows}
 
-
 if __name__ == "__main__":
-    out = run(sys.argv[1] if len(sys.argv) > 1 else "extractive")
-    for r in out["rows"]:
-        print(f"{r[0]}  {r[1]:4}  {r[2]:10}  {r[3]}\n      -> {r[4]}")
-    print("\n| Metric | Value |\n|---|---|")
-    for k, v in out["metrics"].items():
-        print(f"| {k} | {v} |")
+    gen = sys.argv[1] if len(sys.argv) > 1 else "extractive"
+    path = sys.argv[2] if len(sys.argv) > 2 else "eval/test_questions.json"
+    out = run(gen, path)
+
