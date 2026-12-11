@@ -36,7 +36,9 @@ DEFAULT_MIN_COVERAGE = 0.5
 
 
 def _stem(word: str) -> str:
-    for suffix in ("ing", "ies", "es", "s", "ed"):
+    if word.endswith("ies") and len(word) >= 6:
+        return word[:-3] + "y"  # allergies -> allergy
+    for suffix in ("ing", "es", "s", "ed"):
         if word.endswith(suffix) and len(word) - len(suffix) >= 4:
             return word[: -len(suffix)]
     return word

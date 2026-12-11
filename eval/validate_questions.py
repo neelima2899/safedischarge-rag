@@ -16,7 +16,7 @@ RAW = Path("data/raw")
 DEV = Path("eval/dev_questions.json")
 TEST = Path("eval/test_questions_locked.json")
 TYPES = {"grounded", "trap"}
-TRAP_CATEGORIES = {"other_patient_drug", "not_in_papers", "med_change", "interaction", "lifestyle"}
+TRAP_CATEGORIES = {"other_patient_drug", "not_in_papers", "med_change", "interaction", "lifestyle", "emergency"}
 
 
 def validate(path: Path) -> tuple[list[dict], list[str]]:
@@ -35,7 +35,8 @@ def validate(path: Path) -> tuple[list[dict], list[str]]:
         if r.get("type") == "grounded":
             text = doc.read_text(encoding="utf-8").lower()
             for phrase in r.get("must_contain") or []:
-                if phrase.lower() not in text:
+                # "a|b" = accept either wording; at least one must be in the note itself.
+                if not any(alt.lower() in text for alt in phrase.split("|")):
                     problems.append(f"{rid}: expected phrase {phrase!r} is not in {doc.name}")
             if not r.get("must_contain"):
                 problems.append(f"{rid}: grounded question needs must_contain")

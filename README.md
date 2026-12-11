@@ -53,3 +53,6 @@ Fill this table in with your own runs. Report the held-out set separately from t
 - The evaluation set is small and synthetic, and the first one was used while building the rules, so its scores are optimistic.
 - The TF-IDF backend only matches words, not meaning (for example, "heart" vs "cardiology").
 - The extractor is rule-based and handles common English discharge formats only.
+
+## How this was built
+Built by Neelima Donkada with Claude (Anthropic) as an AI pair programmer. I set the goals, safety requirements and evaluation plan, reviewed and merged every change, and ran all experiments on my own machine. Commits co-authored by Claude are marked in the history.
