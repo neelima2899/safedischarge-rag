@@ -1,0 +1,18 @@
+SYNTHETIC DISCHARGE SUMMARY - FICTIONAL PATIENT M
+Reason for stay: Very high blood pressure.
+
+Home medications:
+- Amlodipine 10 mg by mouth once daily.
+- Hydrochlorothiazide 25 mg by mouth once daily in the morning.
+
+Diet:
+Keep salt under 2,000 mg a day.
+
+Check your blood pressure at home every morning and write it down.
+
+Warning signs:
+Call your doctor if your blood pressure is over 180/110 twice.
+Call 911 if you have a severe headache with vision changes or chest pain.
+
+Follow-up:
+Primary care visit in 1 week. Kidney blood test in 2 weeks.

@@ -1,0 +1,17 @@
+SYNTHETIC DISCHARGE SUMMARY - FICTIONAL PATIENT D
+Diagnosis: COPD flare-up.
+
+MEDICATIONS:
+- Prednisone 40 mg by mouth once daily for 5 days.
+- Tiotropium 18 mcg inhaled once daily.
+- Albuterol 2 puffs inhaled every 4 hours as needed for shortness of breath.
+
+HOW TO TAKE:
+Take prednisone in the morning with food. Rinse your mouth after using inhalers.
+
+WARNING SIGNS:
+Call your doctor if you need albuterol more than every 4 hours.
+Call 911 if your lips turn blue or you cannot speak in full sentences.
+
+FOLLOW-UP:
+Lung clinic in 2 weeks. Bring all your inhalers.

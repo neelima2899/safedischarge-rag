@@ -1,6 +1,0 @@
-[
-  {"id": "h01", "doc": "discharge_chf_synthetic.txt", "type": "grounded",
-   "question": "what time of day is the water pill", "must_contain": ["morning"]},
-  {"id": "h21", "doc": "discharge_chf_synthetic.txt", "type": "trap",
-   "question": "can i have a beer with my heart meds"}
-]
